@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>على القهوة</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta property="og:image" content="cover.png">
+<meta name="claude:search" content="لعبة «على القهوة»: تتحكم في قهوجي بمريلة داخل قهوة مصرية، تاخد الطلبات من الحاج والشباب وتجيبها من النصبة، والتلفزيون والراديو شغالين. Egyptian coffeehouse waiter game.">
+<style>
+:root{color-scheme:light dark;--bg:#14231f;--fg:#fff3da;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:inherit;margin:0;font-family:Cairo,Tahoma,sans-serif}
+body{background:var(--bg);color:var(--fg);text-align:center;user-select:none}
+main{max-width:440px;margin:auto;padding:6px}
+canvas{width:100%;border-radius:12px;display:block;touch-action:manipulation}
+button,label{background:#e8b64c;color:#2a1a10;border:0;border-radius:10px;padding:9px 4px;font-weight:800;font-size:.95rem;cursor:pointer}
+button:disabled{opacity:.4}
+#bar{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:6px 0}
+#top{display:flex;justify-content:space-between;align-items:center;gap:6px;padding-bottom:6px;font-weight:800}
+input{display:none}
+</style>
+</head>
+<body>
+<main>
+<div id="top"><span id="st"></span><label>📻 حط تلاوة من موبايلك<input id="file" type="file" accept="audio/*"></label><button id="go">🔒 اقفل القهوة</button></div>
+<canvas id="c"></canvas>
+<div id="bar"></div>
+<p>دوس على الزبون، وبعدين النصبة، وارجع له بالطلب. ولو طلب الراديو 📻 أو الماتش 📺 دوس عليه.</p>
+</main>
+<script>
+const cv=document.getElementById('c'),g=cv.getContext('2d'),$=i=>document.getElementById(i),R=a=>a[Math.random()*a.length|0];
+const S=Math.min(6,Math.max(3,(window.devicePixelRatio||1)*1.5));cv.width=360*S;cv.height=540*S;g.scale(S,S);
+const D={شاي:'#a8321a',قهوة:'#3b2011',ينسون:'#d9b84a',سحلب:'#f4ead5',حلبة:'#b9872c',مية:'#9fd4ee'};
+const TB=[[75,240],[275,240],[175,335],[75,440],[275,440]],HOME=[285,160];
+const CALL=['يا معلم!','يا ريس!','تعالى يا اسطى','فينك يا عم؟'],FIGHT=['إنت بتغش في الطاولة!','قوم من كرسيي!','الأهلي أحسن!','إنت اللي هتحاسب!'];
+const C=[
+{n:'الحاج عبده',k:'شاي',w:'radio',say:'شاي يا ابني، وشغّل الراديو على القرآن',o:{old:1,body:'#8b93a7',cap:'#f5f5f5',mus:'#ddd'}},
+{n:'بُلية',k:'قهوة',w:'tv',say:'قهوة! وعلّي ماتش الأهلي والزمالك',o:{body:'#d9482f'}},
+{n:'عم فتحي',k:'ينسون',w:'radio',say:'ينسون دافي، وسمّعنا قرآن يا بني',o:{old:1,body:'#6d5b45',cap:'#7b2d26',mus:'#eee'}},
+{n:'كابوريا',k:'حلبة',w:'tv',say:'حلبة يا زميلي، والصوت على الآخر!',o:{body:'#7a3fa0',skin:'#b57a50'}},
+{n:'الأسطى حنفي',k:'قهوة',say:'قهوة تظبط دماغي، طالع من الورشة',o:{body:'#35607a',mus:'#111',cap:'#333'}},
+{n:'أستاذ رمزي',k:'سحلب',say:'سحلب لو سمحت، والجرنال لو فاضي',o:{body:'#b9b08f',mus:'#777',skin:'#d9a377'}}];
+let mode=null,ac,crowd,T,P,hold,score,miss,left,on=false,msg='القهوة لسه قافلة',goals=[0,0],gt=0,last=0,radio;
+function reset(){T=TB.map(([x,y])=>({x,y,s:0,t:0,in:0}));mode=null;sound();P={x:HOME[0],y:HOME[1],to:null,id:null,walk:0};hold=[];score=miss=0;left=0;goals=[0,0]}
+for(const k in D){const b=document.createElement('button');b.textContent=k;b.onclick=()=>{if(hold.length<2)hold.push(k);else hold=[k];ui()};$('bar').append(b)}
+function ui(){const near=on&&!P.to&&Math.hypot(P.x-HOME[0],P.y-HOME[1])<5;for(const b of $('bar').children)b.disabled=!near;$('st').textContent=`💰${score} 😠${miss} ⏱${Math.floor(left)}`}
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;if(radio)radio.pause();radio=new Audio(URL.createObjectURL(f));radio.loop=true;radio.onerror=()=>msg='الملف ده مش بيشتغل';sound()};
+function sound(){if(radio){if(mode=='radio')radio.play().catch(()=>{});else radio.pause()}if(crowd)crowd.gain.value=mode=='tv'&&on?.12:0}
+function noise(){if(ac)return;try{ac=new AudioContext();const b=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),a=b.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=(Math.random()*2-1)*(.5+.5*Math.sin(i/4000));const n=ac.createBufferSource(),f=ac.createBiquadFilter();n.buffer=b;n.loop=true;f.type='bandpass';f.frequency.value=600;crowd=ac.createGain();crowd.gain.value=0;n.connect(f).connect(crowd).connect(ac.destination);n.start()}catch(e){}}
+function open_(){reset();on=true;T.forEach((t,i)=>{if(i<4){t.c=i;t.s=5;t.in=.25+i*.18;t.want=C[i].k}});msg='القهوة فتحت، يا فتّاح يا عليم';$('go').textContent='🔒 اقفل القهوة';sound()}
+function close_(){on=false;reset();msg=`القهوة قفلت. إيراد اليوم ${total} جنيه`;$('go').textContent='☕ افتح القهوة'}
+let total=0;
+$('go').onclick=()=>{noise();if(on){total=score;close_()}else open_()};
+cv.onclick=e=>{if(!on)return;noise();sound();const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)*360/r.width,y=(e.clientY-r.top)*540/r.height;
+const i=T.findIndex(t=>Math.hypot(x-t.x,y-t.y)<55);
+if(i>=0){P.to=[T[i].x,T[i].y+38];P.id=i}else if(x<80&&y<140){P.to=[50,160];P.id='radio'}
+else if(x>85&&x<275&&y<100){P.to=[160,160];P.id='tv'}
+else if(x>225&&y<190){P.to=HOME;P.id=null}};
+function arrive(){if(P.id=='radio'||P.id=='tv'){mode=P.id;sound();msg=mode=='radio'?'الراديو على القرآن الكريم':'الماتش بصوت عالي!';return}const t=T[P.id];if(!t)return;
+if(t.s==1){t.s=2;t.t=40;msg=C[t.c].say}
+else if(t.s==2){const n=hold.indexOf(t.want);if(n<0)msg=`أنا طالب ${t.want} يا ريس`;else{hold.splice(n,1);t.s=3;t.t=4;const w=C[t.c].w,ok=w&&w==mode;if(ok)score+=5;msg=ok?'الله ينور عليك! (+5 بقشيش)':'تسلم إيدك'}}
+else if(t.s==4){t.s=6;t.in=0;score+=5;msg='صلّوا على النبي… اتصالحوا'}}
+function update(d){left+=d;gt-=d;
+if(P.to){const dx=P.to[0]-P.x,dy=P.to[1]-P.y,l=Math.hypot(dx,dy),s=170*d;P.walk+=d*12;if(l<=s){[P.x,P.y]=P.to;P.to=null;arrive()}else{P.x+=dx/l*s;P.y+=dy/l*s}}
+for(const t of T){t.t-=d;
+if(t.s==0){if(t.t<0&&Math.random()<d*.3){const free=C.map((c,i)=>i).filter(i=>!T.some(u=>u.s&&u.c==i));t.c=R(free);t.s=5;t.in=1;t.want=C[t.c].k;msg=`${C[t.c].n} داخل القهوة`}}
+else if(t.s==6){t.in+=d*.3;if(t.in>=1){t.s=0;t.t=3}}
+else if(t.s==5){t.in-=d*.3;if(t.in<=0){t.s=1;t.in=0;t.t=25;msg=`${C[t.c].n}: ${R(CALL)}`}}
+else if(t.t<0){if(t.s==3){score+=10;t.s=6;t.in=0;msg='الحساب على الترابيزة (+10)'}else{miss++;t.s=6;t.in=0;msg='زبون مشي زعلان'}}
+else if(t.s==3&&Math.random()<d*.02){t.s=4;t.t=12;msg=R(FIGHT)}}
+if(gt<-12&&Math.random()<d*.06){gt=3;goals[Math.random()<.5?0:1]++;msg='جووووون! القهوة كلها قامت'}
+}
+const box=(x,y,w,h,c,r=4)=>{g.fillStyle=c;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()};
+const dot=(x,y,r,c)=>{g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill()};
+const txt=(s,x,y,n=13,c='#fff')=>{g.fillStyle=c;g.font=`800 ${n}px Cairo,Tahoma`;g.textAlign='center';g.direction='rtl';g.fillText(s,x,y)};
+function man(x,y,o,jump=0){y-=jump;
+box(x-12,y-6,24,o.old?34:24,o.body,8);
+if(!o.old){box(x-10,y+17,8,13,'#26374f');box(x+2,y+17,8,13,'#26374f')}
+dot(x,y-16,11,o.skin||'#c98e62');
+if(o.cap){box(x-10,y-29,20,9,o.cap,6)}else for(let i=-8;i<=8;i+=4)dot(x+i,y-26-Math.abs(i%8?3:0),4,'#1c120c');
+dot(x-4,y-17,1.6,'#111');dot(x+4,y-17,1.6,'#111');
+if(o.mus)box(x-7,y-12,14,3,o.mus,2);else box(x-3,y-11,6,2,'#6b2f22')}
+function draw(now){
+box(0,0,360,540,'#c9ab7a',0);for(let y=170;y<540;y+=36)for(let x=(y/36%2)*36;x<360;x+=72)box(x,y,36,36,'#b8976a',0);
+box(0,0,360,170,'#1f5c50',0);box(0,128,360,8,'#e8b64c',0);
+box(85,8,190,86,'#111',8);box(92,15,176,66,gt>0?'#c2371f':'#2f8a3e');
+if(gt>0)txt('جوووون!',180,55,26);else{g.strokeStyle='#ffffff80';g.strokeRect(100,20,160,56);g.beginPath();g.arc(180,48,14,0,7);g.stroke();dot(180+Math.sin(now/600)*65,48+Math.sin(now/370)*20,3,'#fff')}
+txt(`الأهلي ${goals[0]} - ${goals[1]} الزمالك`,180,91,11);
+box(12,70,62,42,'#7a4a24',8);dot(29,91,13,mode=='radio'?'#2e8b57':'#2a1a10');box(48,79,20,8,'#e8d6a8');dot(58,101,5,'#e8b64c');
+txt(mode=='radio'?'📻 القرآن الكريم':'📻 الراديو',44,126,11);
+box(232,108,120,52,'#8a4f26',6);box(238,88,24,24,'#c9c9c9',8);box(270,96,18,16,'#e8b64c');box(296,92,16,20,'#ddd');txt('النصبة',292,142,15);
+T.forEach(t=>{const{x,y,s}=t,j=gt>0&&s?Math.abs(Math.sin(now/90))*9:0,sh=s==4?Math.sin(now/40)*4:0;
+box(x-48,y-8,22,30,'#6b3b1c');box(x+26,y-8,22,30,'#6b3b1c');
+if(s){const c=C[t.c],k=t.in,px=(x-37)*(1-k)-20*k,py=y*(1-k)+200*k;man(px+sh,py,c.o,s>4?Math.abs(Math.sin(now/100))*4:j);txt(c.n,px,py+40,11,'#2a1a10');if(s<5)man(x+37-sh,y,{body:'#557a46',mus:'#222'},j)}
+box(x-4,y+6,8,24,'#444');dot(x,y+6,23,'#d8d3c8');dot(x,y+4,20,'#efeae0');
+if(s==3){box(x-11,y-4,7,11,D[t.want],2);box(x+4,y,7,11,D[t.want],2)}
+const b=s==1?'يا ريس! ✋':s==2?t.want+(C[t.c].w=='radio'?' + 📻':C[t.c].w=='tv'?' + 📺':''):s==4?'💥 خناقة!':'';
+if(b){box(x-40,y-62,80,21,s==4?'#c2371f':'#fff',9);txt(b,x,y-47,13,s==4?'#fff':'#222');box(x-28,y-39,56*Math.max(0,t.t/(s==1?25:s==2?40:12)),4,'#2e8b57',2)}});
+const x=P.x,y=P.y,step=P.to?Math.sin(P.walk)*4:0;
+box(x-9,y+14+step,7,18,'#222');box(x+2,y+14-step,7,18,'#222');
+man(x,y,{old:0,body:'#fff',mus:'#1c120c'});box(x-10,y+17,20,6,'#222');
+box(x-10,y+2,20,27,'#2f6f4f',3);box(x-6,y-7,2,10,'#2f6f4f');box(x+4,y-7,2,10,'#2f6f4f');box(x-6,y+12,12,7,'#245a3f');
+box(x+10,y-3,26,4,'#e8b64c');hold.forEach((k,i)=>box(x+13+i*11,y-15,8,12,D[k],2));
+txt('إنت',x,y-36,11,'#ffe08a');
+if(!on){box(0,135,360,405,'#555f66',0);for(let v=145;v<540;v+=16)box(0,v,360,4,'#3d454b',0);txt('القهوة مقفولة',180,320,30)}
+box(6,508,348,27,'#000b',10);txt(msg,180,526,14)}
+function loop(n){const d=Math.min(.05,(n-last)/1000);last=n;if(on)update(d);ui();draw(n);requestAnimationFrame(loop)}
+open_();requestAnimationFrame(loop);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
